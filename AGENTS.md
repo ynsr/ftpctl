@@ -32,3 +32,8 @@ All tests pass offline — HTTP is mocked with httpx.MockTransport; never write 
 - SFTP profiles need a `known_hosts` pin (RejectPolicy, no AutoAdd): use a dedicated file
   (e.g. `~/.config/ftpctl/known_hosts`), never touch `~/.ssh/known_hosts`. Passwords only via
   `${FTPCTL_*}` in username/password/host fields — other env prefixes are rejected.
+
+## AI Rules Architecture
+- `.agents/rules/` is a flat directory of relative symlinks pointing to nested `AGENTS.md` files as single sources of truth (no duplicated rule content).
+- Nested `AGENTS.md` files include `trigger: glob` and `globs:` YAML frontmatter so Antigravity scopes them automatically when symlinked — do not remove this frontmatter.
+- Every nested `AGENTS.md` (except root index and `vendored/`) needs a matching `.agents/rules/` symlink, `trigger: glob` + `globs:` frontmatter, and ≤12,000 chars per file including root — enforced by `tests/test_ai_rules.py`.
