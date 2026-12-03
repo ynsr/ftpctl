@@ -42,10 +42,14 @@ check_help_version() {
   fi
   if run_tool "$out" "$err" -h; then pass 1h; else fail 1h "-h exited non-zero"; fi
   if run_tool "$out" "$err" --help-full; then
+    local root_lines
+    root_lines=$(wc -l < "$out")
     if ! grep -q '^NAME:' "$out" || ! grep -q '^WORKFLOWS' "$out" || ! grep -q '^COMMANDS' "$out" || ! grep -qi 'exit code' "$out"; then
       fail 1m "--help-full missing strict sections (NAME:/WORKFLOWS/COMMANDS/Exit codes)"
     elif grep -Eq $'\e\[[0-9;]*m|^[╭╰│├└]' "$out"; then
       fail 1m "--help-full emitted ANSI or box-drawing characters"
+    elif [ "$root_lines" -gt 120 ]; then
+      fail 1m "--help-full exceeded 120 lines ($root_lines)"
     else
       pass 1m
     fi
@@ -53,20 +57,41 @@ check_help_version() {
     fail 1m "--help-full exited non-zero"
   fi
   if run_tool "$out" "$err" --help-compact; then pass 1c; else fail 1c "--help-compact exited non-zero"; fi
+  if run_tool "$out" "$err" --help-json; then
+    if jq -e . "$out" >/dev/null 2>&1 && ! grep -Eq $'\e\[[0-9;]*m' "$out"; then
+      pass 1j
+    else
+      fail 1j "--help-json did not emit clean valid JSON"
+    fi
+  else
+    fail 1j "--help-json exited non-zero"
+  fi
   if [ -n "$PROBE_READ" ]; then
-    local subcmd
+    local subcmd sub_lines
     subcmd=${PROBE_READ%% *}
     # shellcheck disable=SC2086
     if run_tool "$out" "$err" "$subcmd" --help-full; then
+      sub_lines=$(wc -l < "$out")
       if ! grep -q '^NAME:' "$out" || ! grep -q '^USAGE:' "$out" || ! grep -Eq '^(SAFETY:|SUBCOMMANDS)' "$out"; then
         fail 1s "$subcmd --help-full missing strict sections (NAME:/USAGE:/SAFETY:|SUBCOMMANDS)"
       elif grep -Eq $'\e\[[0-9;]*m|^[╭╰│├└]' "$out"; then
         fail 1s "$subcmd --help-full emitted ANSI or box-drawing characters"
+      elif [ "$sub_lines" -gt 80 ]; then
+        fail 1s "$subcmd --help-full exceeded 80 lines ($sub_lines)"
       else
         pass 1s
       fi
     else
       fail 1s "$subcmd --help-full exited non-zero"
+    fi
+    if run_tool "$out" "$err" "$subcmd" --help-json; then
+      if jq -e . "$out" >/dev/null 2>&1 && ! grep -Eq $'\e\[[0-9;]*m' "$out"; then
+        pass 1sj
+      else
+        fail 1sj "$subcmd --help-json did not emit clean valid JSON"
+      fi
+    else
+      fail 1sj "$subcmd --help-json exited non-zero"
     fi
   fi
   if run_tool "$out" "$err" --version; then pass 1b; else fail 1b "--version exited non-zero"; fi
@@ -312,16 +337,24 @@ CONTRACT & GOTCHAS
   Exit codes: 0 success, 1 error, 2 usage, 3 network, 4 partial
 HELP
     exit 0 ;;
+  --help-json)
+    echo '{"name":"toy","usage":"toy [OPTIONS] COMMAND [ARGS]...","workflows":[],"commands":[{"name":"list"}],"contract":{"exit_codes":"0 success, 1 error, 2 usage"}}'
+    exit 0 ;;
   --help-compact)
     echo "Usage: toy [list] [delete]"
     echo "Exit codes: 0 success, 1 error, 2 usage, 3 network, 4 partial"
     exit 0 ;;
   list)
+    if [ "\${2:-}" = "--help-json" ]; then
+      echo '{"name":"toy list","kind":"leaf","summary":"List items.","usage":"toy list [OPTIONS]","safety":["read-only"],"output":"json=[{name,size}] | csv=name,size"}'
+      exit 0
+    fi
     if [ "\${2:-}" = "--help-full" ] || [ "\${2:-}" = "--help" ] || [ "\${2:-}" = "-h" ]; then
       cat <<'HELP'
 NAME: toy list — List items.
 USAGE: toy list [OPTIONS]
 SAFETY: [read-only]
+OUTPUT: json=[{name,size}] | csv=name,size
 OPTIONS
   --output/-o <str>              [optional] Output format
   --json                         [optional] JSON output

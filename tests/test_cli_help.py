@@ -1,7 +1,8 @@
-"""Tests for agent-grade rich --help / -h output in ftpctl."""
+"""Tests for agent-grade rich --help / -h / --help-json output in ftpctl."""
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -19,11 +20,14 @@ BOX_RE = re.compile(r"[╭╰│├└]")
         ["--help"],
         ["--help-full"],
         ["--help-compact"],
+        ["--help-json"],
         ["--help", "--compact"],
         ["-h", "--concise"],
         ["--help", "--full"],
         ["profiles", "--help-full"],
+        ["profiles", "--help-json"],
         ["profiles", "add", "--help-full"],
+        ["profiles", "add", "--help-json"],
         ["ls", "-h"],
         ["stat", "--help-full"],
         ["get", "--help-full"],
@@ -42,12 +46,13 @@ def test_help_variants_exit_zero(argv: list[str], capsys: pytest.CaptureFixture[
         assert not BOX_RE.search(out)
 
 
-def test_root_full_strict_sections(capsys: pytest.CaptureFixture[str]) -> None:
+def test_root_full_strict_sections_and_budget(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--help-full"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    assert len(out.splitlines()) <= 60
+    assert len(out.splitlines()) <= 120
+    assert len(out) <= 12000
     markers = ["NAME:", "USAGE:", "WORKFLOWS", "COMMANDS", "CONTRACT & GOTCHAS", "Exit codes:"]
     pos = [out.index(m) for m in markers]
     assert pos == sorted(pos)
@@ -55,43 +60,63 @@ def test_root_full_strict_sections(capsys: pytest.CaptureFixture[str]) -> None:
         assert field in out
     assert "FTPCTL_*" in out
     assert "RejectPolicy" in out
+    assert "export missing FTPCTL_* vars" in out
+    assert "ssh-keyscan" in out
 
 
-def test_profiles_group_full(capsys: pytest.CaptureFixture[str]) -> None:
+def test_profiles_group_full_and_budget(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["profiles", "--help-full"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    markers = ["NAME: ftpctl profiles", "USAGE:", "\nSUBCOMMANDS\n", "add [mutates-local]", "\nOPTIONS\n", "EXAMPLES:"]
+    assert len(out.splitlines()) <= 80
+    assert len(out) <= 6500
+    markers = [
+        "NAME: ftpctl profiles",
+        "USAGE:",
+        "OUTPUT:",
+        "ENV:",
+        "\nSUBCOMMANDS\n",
+        "add [mutates-local, idempotent]",
+        "\nOPTIONS\n",
+        "EXAMPLES:",
+    ]
     pos = [out.index(m) for m in markers]
     assert pos == sorted(pos)
     assert "EXIT CODES:" not in out
 
 
 @pytest.mark.parametrize(
-    ("argv", "expected_name", "has_args"),
+    ("argv", "expected_name", "has_args", "expect_output", "expect_idempotent"),
     [
-        (["profiles", "add", "--help-full"], "NAME: ftpctl profiles add", False),
-        (["--config", "path.toml", "profiles", "add", "--help-full"], "NAME: ftpctl profiles add", False),
-        (["check", "--help-full"], "NAME: ftpctl check", False),
-        (["ls", "--help-full"], "NAME: ftpctl ls", True),
-        (["ls", "--profile", "prod", "--help-full"], "NAME: ftpctl ls", True),
-        (["stat", "--help-full"], "NAME: ftpctl stat", True),
-        (["get", "--help-full"], "NAME: ftpctl get", True),
-        (["put", "--help-full"], "NAME: ftpctl put", True),
+        (["profiles", "add", "--help-full"], "NAME: ftpctl profiles add", False, True, True),
+        (["--config", "path.toml", "profiles", "add", "--help-full"], "NAME: ftpctl profiles add", False, True, True),
+        (["check", "--help-full"], "NAME: ftpctl check", False, True, False),
+        (["ls", "--help-full"], "NAME: ftpctl ls", True, True, False),
+        (["ls", "--profile", "prod", "--help-full"], "NAME: ftpctl ls", True, True, False),
+        (["stat", "--help-full"], "NAME: ftpctl stat", True, True, False),
+        (["get", "--help-full"], "NAME: ftpctl get", True, True, True),
+        (["put", "--help-full"], "NAME: ftpctl put", True, True, True),
     ],
 )
-def test_leaf_full_sections_and_dedup(
+def test_leaf_full_sections_budget_and_dedup(
     argv: list[str],
     expected_name: str,
     has_args: bool,
+    expect_output: bool,
+    expect_idempotent: bool,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as exc:
         main(argv)
     assert exc.value.code == 0
     out = capsys.readouterr().out
+    assert len(out.splitlines()) <= 55
+    assert len(out) <= 4500
     markers = [expected_name, "USAGE:", "SAFETY:"]
+    if expect_output:
+        markers.append("OUTPUT:")
+    markers.append("ENV:")
     if has_args:
         markers.append("\nARGUMENTS\n")
     else:
@@ -99,9 +124,14 @@ def test_leaf_full_sections_and_dedup(
     markers.extend(["\nOPTIONS\n", "EXAMPLES:"])
     pos = [out.index(m) for m in markers]
     assert pos == sorted(pos)
+    safety_line = next(line for line in out.splitlines() if line.startswith("SAFETY:"))
+    if expect_idempotent:
+        assert "idempotent" in safety_line
+    else:
+        assert "idempotent" not in safety_line
     assert "EXIT CODES:" not in out
     opts_section = out.split("\nOPTIONS\n", 1)[1].split("\nEXAMPLES:", 1)[0]
-    for global_opt in ("--version", "--config", "--output", "-o", "--json", "--help"):
+    for global_opt in ("--version", "--config", "--output", "-o", "--json", "--help", "--help-json"):
         assert not re.search(rf"(^|[\s/]){re.escape(global_opt)}([\s/]|$)", opts_section)
 
 
@@ -111,6 +141,40 @@ def test_option_value_not_confused_with_subcommand(capsys: pytest.CaptureFixture
     assert exc.value.code == 0
     out = capsys.readouterr().out
     assert out.startswith("NAME: ftpctl ls")
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected_name", "expected_kind"),
+    [
+        (["--help-json"], "ftpctl", "root"),
+        (["profiles", "--help-json"], "ftpctl profiles", "group"),
+        (["profiles", "add", "--help-json"], "ftpctl profiles add", "leaf"),
+        (["check", "--help-json"], "ftpctl check", "leaf"),
+        (["ls", "--help-json"], "ftpctl ls", "leaf"),
+        (["stat", "--help-json"], "ftpctl stat", "leaf"),
+        (["get", "--help-json"], "ftpctl get", "leaf"),
+        (["put", "--help-json"], "ftpctl put", "leaf"),
+    ],
+)
+def test_help_json_at_all_depths(
+    argv: list[str],
+    expected_name: str,
+    expected_kind: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert not ANSI_RE.search(captured.out)
+    payload = json.loads(captured.out)
+    assert payload["name"] == expected_name
+    assert payload["kind"] == expected_kind
+    if expected_kind == "leaf":
+        assert isinstance(payload["safety"], list) and payload["safety"]
+        assert payload["env"]
+        assert payload["output"]
 
 
 @pytest.mark.parametrize(
