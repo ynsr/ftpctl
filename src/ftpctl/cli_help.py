@@ -1,9 +1,11 @@
 """Agent-grade rich --help / -h renderer for ftpctl (strict man-page vs compact TTY)."""
+
 from __future__ import annotations
 
+import argparse
 import os
 import sys
-from typing import Mapping
+from collections.abc import Mapping
 
 COMPACT_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
 
@@ -12,15 +14,17 @@ _ROOT_FULL = """NAME
 
 USAGE
   ftpctl [GLOBAL OPTIONS] COMMAND [ARGS]...
-  Global options: --version, --config <path>, -o/--output <table|json|csv|tsv>, --json, -h/--help, --help-full, --help-compact
+  Global: --version, --config <path>, -o/--output <table|json|csv|tsv>, --json,
+          -h/--help, --help-full, --help-compact
 
 WORKFLOWS (COMMON USER STORIES)
   1. First-Time Profile Setup:
      ftpctl profiles --sample > ~/.config/ftpctl/profiles.toml && chmod 600 ~/.config/ftpctl/profiles.toml
-     # or interactive: ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username deploy --no-input --yes
+     # or: ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username u --no-input --yes
      ftpctl check --profile prod
   2. Inspect & Download:
-     ftpctl ls --profile prod / --limit 20 -> ftpctl stat --profile prod /data.csv -> ftpctl get --profile prod /data.csv ./data.csv
+     ftpctl ls --profile prod / --limit 20 -> ftpctl stat --profile prod /data.csv
+     -> ftpctl get --profile prod /data.csv ./data.csv
   3. Upload (Non-Readonly Profile):
      ftpctl check --profile prod -> ftpctl put --profile prod ./out.csv /in/out.csv
 
@@ -86,16 +90,16 @@ COMMANDS
     Safety:      [mutates-remote]
     Required:    --profile <name> <local_path> <remote_path>
     Key flags:   --overwrite
-    Constraints: Profiles default to readonly=true (exit 7 policy violation on put); remote path confined under profile root.
+    Constraints: Profiles default to readonly=true (exit 7 on put); remote path confined under root.
     Examples:
       ftpctl put --profile prod ./upload.csv /incoming/upload.csv
 
 CONTRACT & GOTCHAS
   Output:      stdout = JSON by default (or table/csv/tsv with -o); errors go to stderr.
-  Secrets:     Only ${FTPCTL_*} env refs in username/password/host inside 0600 profiles.toml (missing/empty -> exit 3). Never pass secrets in flags.
+  Secrets:     Only ${FTPCTL_*} env refs in 0600 profiles.toml (missing -> exit 3). Never in flags.
   SFTP keys:   RejectPolicy (never AutoAdd); pin via `ssh-keyscan -p <port> <host> >> ~/.config/ftpctl/known_hosts`.
-  Help mode:   Non-TTY defaults to full; TTY defaults to compact (--help-full, --help-compact, --help --compact, FTPCTL_HELP=full|compact).
-  Exit codes:  0=ok | 1=other | 2=usage/config | 3=missing env var | 4=auth | 5=host key/cert | 6=network/timeout | 7=policy violation
+  Help mode:   Non-TTY=full; TTY=compact (--help-full, --help-compact, --help --compact, FTPCTL_HELP).
+  Exit codes:  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """
 
 _SUB_HELP: dict[str, str] = {
@@ -114,7 +118,7 @@ EXAMPLES
   ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username u --no-input --yes
 
 EXIT CODES
-  0=ok | 1=other | 2=usage/config | 3=missing env var | 4=auth | 5=host key/cert | 6=network/timeout | 7=policy violation
+  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
     "check": """NAME
   ftpctl check — Connect, authenticate, and list profile root.
@@ -129,7 +133,7 @@ EXAMPLES
   ftpctl check --profile prod
 
 EXIT CODES
-  0=ok | 1=other | 2=usage/config | 3=missing env var | 4=auth | 5=host key/cert | 6=network/timeout | 7=policy violation
+  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
     "ls": """NAME
   ftpctl ls — List a remote directory.
@@ -144,7 +148,7 @@ EXAMPLES
   ftpctl ls --profile prod / --recursive --limit 50
 
 EXIT CODES
-  0=ok | 1=other | 2=usage/config | 3=missing env var | 4=auth | 5=host key/cert | 6=network/timeout | 7=policy violation
+  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
     "stat": """NAME
   ftpctl stat — Stat a remote path.
@@ -159,7 +163,7 @@ EXAMPLES
   ftpctl stat --profile prod /exports/report.csv
 
 EXIT CODES
-  0=ok | 1=other | 2=usage/config | 3=missing env var | 4=auth | 5=host key/cert | 6=network/timeout | 7=policy violation
+  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
     "get": """NAME
   ftpctl get — Download a remote file atomically.
@@ -174,7 +178,7 @@ EXAMPLES
   ftpctl get --profile prod /exports/report.csv ./report.csv --overwrite
 
 EXIT CODES
-  0=ok | 1=other | 2=usage/config | 3=missing env var | 4=auth | 5=host key/cert | 6=network/timeout | 7=policy violation
+  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
     "put": """NAME
   ftpctl put — Upload a local file.
@@ -189,7 +193,7 @@ EXAMPLES
   ftpctl put --profile prod ./upload.csv /incoming/upload.csv
 
 EXIT CODES
-  0=ok | 1=other | 2=usage/config | 3=missing env var | 4=auth | 5=host key/cert | 6=network/timeout | 7=policy violation
+  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
 }
 
@@ -205,13 +209,13 @@ def resolve_mode(explicit: str | None, env: Mapping[str, str] | None = None, is_
     return "compact" if (sys.stdout.isatty() if is_tty is None else is_tty) else "full"
 
 
-def handle_help(argv: list[str], parser) -> list[str]:
+def handle_help(argv: list[str], parser: argparse.ArgumentParser) -> list[str]:
     """Intercept -h/--help/--help-full/--help-compact before argparse."""
     head = argv[: argv.index("--")] if "--" in argv else argv
     direct = {"--help-full": "full", "--help-compact": "compact"}
     mods = {"--full": "full", "--compact": "compact", "--concise": "compact"}
     has_intent = any(t in ("-h", "--help") or t in direct for t in head)
-    if not has_intent and argv:
+    if not has_intent:
         return argv
     explicit: str | None = None
     cleaned: list[str] = []
@@ -231,18 +235,20 @@ def handle_help(argv: list[str], parser) -> list[str]:
             if target_cmd is None and not tok.startswith("-"):
                 target_cmd = tok
             cleaned.append(tok)
-    if not has_intent and argv:
+    if not has_intent:
         return argv
     mode = resolve_mode(explicit)
     if mode == "full":
         text = _SUB_HELP.get(target_cmd or "", _ROOT_FULL)
         sys.stdout.write(text)
         raise SystemExit(0)
-    # Compact mode: let argparse render standard concise help + tip footer.
-    if target_cmd and target_cmd in _SUB_HELP:
-        parser.parse_args([target_cmd, "--help"])
-    else:
-        parser.print_help()
-        sys.stdout.write(f"\n{COMPACT_TIP}\n")
-        raise SystemExit(0)
-    return cleaned
+    # Compact mode: render standard concise help + tip footer.
+    sub_parser = None
+    if target_cmd:
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction) and target_cmd in action.choices:
+                sub_parser = action.choices[target_cmd]
+                break
+    (sub_parser or parser).print_help()
+    sys.stdout.write(f"\n{COMPACT_TIP}\n")
+    raise SystemExit(0)

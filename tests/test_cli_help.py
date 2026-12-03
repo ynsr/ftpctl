@@ -1,4 +1,5 @@
 """Tests for agent-grade rich --help / -h output in ftpctl."""
+
 from __future__ import annotations
 
 import re
@@ -41,7 +42,14 @@ def test_root_full_strict_sections(capsys):
         main(["--help-full"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    markers = ["NAME\n", "\nUSAGE\n", "\nWORKFLOWS (COMMON USER STORIES)\n", "\nCOMMANDS\n", "\nCONTRACT & GOTCHAS\n", "Exit codes:"]
+    markers = [
+        "NAME\n",
+        "\nUSAGE\n",
+        "\nWORKFLOWS (COMMON USER STORIES)\n",
+        "\nCOMMANDS\n",
+        "\nCONTRACT & GOTCHAS\n",
+        "Exit codes:",
+    ]
     pos = [out.index(m) for m in markers]
     assert pos == sorted(pos)
     for field in ("Summary:", "Safety:", "Required:", "Key flags:", "Constraints:", "Examples:"):
