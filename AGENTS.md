@@ -33,6 +33,11 @@ All tests pass offline — HTTP is mocked with httpx.MockTransport; never write 
   (e.g. `~/.config/ftpctl/known_hosts`), never touch `~/.ssh/known_hosts`. Passwords only via
   `${FTPCTL_*}` in username/password/host fields — other env prefixes are rejected.
 
+## CLI Help Contract
+- `-h` / `--help` is TTY-aware: non-TTY → plain-text `full` man-page (`--help-full`); TTY → `compact` (`--help-compact` / `--help --compact`). Override with `FTPCTL_HELP=full|compact`.
+- Strict `full` section order: `NAME` → `USAGE` → `WORKFLOWS (COMMON USER STORIES)` → `COMMANDS` (`Summary:`, `Safety:`, `Required:`, `Key flags:`, `Constraints:`, `Examples:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
+- Any change adding/modifying commands, flags, workflows, or constraints MUST update `src/ftpctl/cli_help.py` with sanitized examples and pass `uv run pytest -q`.
+
 ## AI Rules Architecture
 - `.agents/rules/` is a flat directory of relative symlinks pointing to nested `AGENTS.md` files as single sources of truth (no duplicated rule content).
 - Nested `AGENTS.md` files include `trigger: glob` and `globs:` YAML frontmatter so Antigravity scopes them automatically when symlinked — do not remove this frontmatter.

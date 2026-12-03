@@ -307,8 +307,12 @@ def _resolve_output(args: argparse.Namespace) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
+    from .cli_help import handle_help
+
     parser = build_parser()
-    args = parser.parse_args(argv)  # usage errors exit via _Parser.error envelope
+    raw_argv = sys.argv[1:] if argv is None else list(argv)
+    cleaned_argv = handle_help(raw_argv, parser)
+    args = parser.parse_args(cleaned_argv)  # usage errors exit via _Parser.error envelope
     try:
         if args.command == "profiles" and getattr(args, "sample", False):
             raise SystemExit(cmd_profiles_sample())
