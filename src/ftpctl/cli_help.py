@@ -1,5 +1,4 @@
-"""Agent-grade rich --help / -h renderer for ftpctl (strict man-page vs compact TTY)."""
-
+"""Agent-grade rich --help / -h renderer for ftpctl (dense man-page vs compact TTY)."""
 from __future__ import annotations
 
 import argparse
@@ -9,93 +8,43 @@ from collections.abc import Mapping
 
 COMPACT_TIP = "Tip: pass --help-full (or pipe) for full agent/man-page reference."
 
-_ROOT_FULL = """NAME
-  ftpctl — Safe FTP/FTPS/SFTP wrapper for AI agents.
+_ROOT_FULL = """NAME: ftpctl — Safe FTP/FTPS/SFTP wrapper for AI agents.
+USAGE: ftpctl [GLOBAL OPTIONS] COMMAND [ARGS]...  (global: --version, --config, -o/--output, --json, -h/--help)
 
-USAGE
-  ftpctl [GLOBAL OPTIONS] COMMAND [ARGS]...
-  Global: --version, --config <path>, -o/--output <table|json|csv|tsv>, --json,
-          -h/--help, --help-full, --help-compact
-
-WORKFLOWS (COMMON USER STORIES)
-  1. First-Time Profile Setup:
-     ftpctl profiles --sample > ~/.config/ftpctl/profiles.toml && chmod 600 ~/.config/ftpctl/profiles.toml
+WORKFLOWS
+  1. Profile Setup: ftpctl profiles --sample > ~/.config/ftpctl/profiles.toml && chmod 600 ...
      # or: ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username u --no-input --yes
-     ftpctl check --profile prod
-  2. Inspect & Download:
-     ftpctl ls --profile prod / --limit 20 -> ftpctl stat --profile prod /data.csv
+     -> ftpctl check --profile prod
+  2. Inspect & Download: ftpctl ls --profile prod / --limit 20 -> ftpctl stat --profile prod /data.csv
      -> ftpctl get --profile prod /data.csv ./data.csv
-  3. Upload (Non-Readonly Profile):
-     ftpctl check --profile prod -> ftpctl put --profile prod ./out.csv /in/out.csv
+  3. Upload: ftpctl check --profile prod -> ftpctl put --profile prod ./out.csv /in/out.csv
 
 COMMANDS
-  profiles
-    Summary:     List configured profile names, protocol, host, root, readonly (no secrets).
-    Safety:      [read-only]
-    Required:    none
-    Key flags:   --sample, --output/-o, --json, --config <path>
-    Constraints: Secrets are never printed; --sample emits reference profiles.toml.
-    Examples:
-      ftpctl profiles
-      ftpctl profiles --sample > ~/.config/ftpctl/profiles.toml && chmod 600 ~/.config/ftpctl/profiles.toml
-
-  profiles add
-    Summary:     Add a profile with a live connection probe (connect+auth+list root).
-    Safety:      [mutates-local]
-    Required:    --name, --protocol (sftp|ftps|ftp), --host, --username (interactive if omitted)
-    Key flags:   --port, --root, --known-hosts, --no-readonly, --overwrite, --yes, --no-input
-    Constraints: Non-TTY requires --no-input and --yes; unknown SFTP host keys require --yes or pre-pinned known_hosts.
-    Examples:
-      ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username u --port 22 --no-input --yes
-
-  check
-    Summary:     Connect, authenticate, and list profile root; report which step failed.
-    Safety:      [read-only]
-    Required:    --profile <name>
-    Key flags:   --config <path>
-    Constraints: Emits JSON with steps (connect/auth/host_key/list_root) and ok boolean.
-    Examples:
-      ftpctl check --profile prod
-
-  ls
-    Summary:     List a remote directory.
-    Safety:      [read-only]
-    Required:    --profile <name>
-    Key flags:   [path] (default /), --recursive, --limit <N>, --output/-o, --json
-    Constraints: Remote path confined under profile root; capped by profile max_list_entries.
-    Examples:
-      ftpctl ls --profile prod / --limit 50
-      ftpctl ls --profile prod /exports --recursive -o csv
-
-  stat
-    Summary:     Stat a remote path.
-    Safety:      [read-only]
-    Required:    --profile <name> <path>
-    Key flags:   --output/-o, --json
-    Constraints: Remote path confined under profile root.
-    Examples:
-      ftpctl stat --profile prod /exports/report.csv
-
-  get
-    Summary:     Download a remote file atomically.
-    Safety:      [mutates-local]
-    Required:    --profile <name> <remote_path> <local_path>
-    Key flags:   --overwrite
-    Constraints: Guarded by profile max_download_bytes; fails if local_path exists unless --overwrite.
-    Examples:
-      ftpctl get --profile prod /exports/report.csv ./report.csv --overwrite
-
-  put
-    Summary:     Upload a local file (refused if profile readonly=true).
-    Safety:      [mutates-remote]
-    Required:    --profile <name> <local_path> <remote_path>
-    Key flags:   --overwrite
-    Constraints: Profiles default to readonly=true (exit 7 on put); remote path confined under root.
-    Examples:
-      ftpctl put --profile prod ./upload.csv /incoming/upload.csv
+  profiles [read-only] — List profile names, protocol, host, root, readonly (no secrets).
+    flags: --sample, --output/-o, --json, --config | note: --sample emits reference profiles.toml.
+    ex: ftpctl profiles ; ftpctl profiles --sample > ~/.config/ftpctl/profiles.toml
+  profiles add [mutates-local] — Add a profile with a live connection probe (connect+auth+list root).
+    req: --name, --protocol, --host, --username | flags: --port, --root, --known-hosts, --no-readonly, --yes
+    note: Non-TTY requires --no-input --yes; unknown SFTP host keys require --yes or pinned known_hosts.
+    ex: ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username u --port 22 --no-input --yes
+  check [read-only] — Connect, authenticate, and list profile root; report failing step.
+    req: --profile <name> | flags: --config | note: Emits JSON with steps and ok boolean.
+    ex: ftpctl check --profile prod
+  ls [read-only] — List a remote directory.
+    req: --profile <name> | flags: [path], --recursive, --limit, -o/--output | note: Confined; max_list_entries cap.
+    ex: ftpctl ls --profile prod / --limit 50 ; ftpctl ls --profile prod /exports --recursive -o csv
+  stat [read-only] — Stat a remote path.
+    req: --profile <name> <path> | flags: --output/-o, --json | note: Remote path confined under profile root.
+    ex: ftpctl stat --profile prod /exports/report.csv
+  get [mutates-local] — Download a remote file atomically.
+    req: --profile <name> <remote_path> <local_path> | flags: --overwrite | note: Guarded by max_download_bytes.
+    ex: ftpctl get --profile prod /exports/report.csv ./report.csv --overwrite
+  put [mutates-remote] — Upload a local file (refused if profile readonly=true).
+    req: --profile <name> <local> <remote> | flags: --overwrite | note: readonly=true (exit 7); confined under root.
+    ex: ftpctl put --profile prod ./upload.csv /incoming/upload.csv
 
 CONTRACT & GOTCHAS
-  Output:      stdout = JSON by default (or table/csv/tsv with -o); errors go to stderr.
+  Output:      stdout = JSON by default (or table/csv/tsv with -o); errors -> stderr.
   Secrets:     Only ${FTPCTL_*} env refs in 0600 profiles.toml (missing -> exit 3). Never in flags.
   SFTP keys:   RejectPolicy (never AutoAdd); pin via `ssh-keyscan -p <port> <host> >> ~/.config/ftpctl/known_hosts`.
   Help mode:   Non-TTY=full; TTY=compact (--help-full, --help-compact, --help --compact, FTPCTL_HELP).
@@ -103,97 +52,41 @@ CONTRACT & GOTCHAS
 """
 
 _SUB_HELP: dict[str, str] = {
-    "profiles": """NAME
-  ftpctl profiles — List profiles or add a new profile.
-
-USAGE
-  ftpctl profiles [OPTIONS] [add ...]
-
-SAFETY:      [read-only] (list/--sample) | [mutates-local] (add)
-CONSTRAINTS: 0600 profiles.toml; secrets via ${FTPCTL_*} env vars only.
-
-EXAMPLES
-  ftpctl profiles
-  ftpctl profiles --sample
-  ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username u --no-input --yes
-
-EXIT CODES
-  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
+    "profiles": """NAME: ftpctl profiles — List profiles or add a new profile.
+USAGE: ftpctl profiles [OPTIONS] [add ...]
+SAFETY: [read-only] (list/--sample), [mutates-local] (add) | CONSTRAINTS: 0600 profiles.toml; ${FTPCTL_*} env secrets.
+EXAMPLES: ftpctl profiles ; ftpctl profiles --sample
+EXIT CODES: 0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
-    "check": """NAME
-  ftpctl check — Connect, authenticate, and list profile root.
-
-USAGE
-  ftpctl check --profile <name>
-
-SAFETY:      [read-only]
-CONSTRAINTS: Requires valid ${FTPCTL_*} env vars and SFTP known_hosts pin if SFTP.
-
-EXAMPLES
-  ftpctl check --profile prod
-
-EXIT CODES
-  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
+    "check": """NAME: ftpctl check — Connect, authenticate, and list profile root.
+USAGE: ftpctl check --profile <name>
+SAFETY: [read-only] | CONSTRAINTS: Requires ${FTPCTL_*} env vars and SFTP known_hosts pin if SFTP.
+EXAMPLES: ftpctl check --profile prod
+EXIT CODES: 0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
-    "ls": """NAME
-  ftpctl ls — List a remote directory.
-
-USAGE
-  ftpctl ls --profile <name> [OPTIONS] [path]
-
-SAFETY:      [read-only]
-CONSTRAINTS: Remote path confined under profile root; capped by max_list_entries.
-
-EXAMPLES
-  ftpctl ls --profile prod / --recursive --limit 50
-
-EXIT CODES
-  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
+    "ls": """NAME: ftpctl ls — List a remote directory.
+USAGE: ftpctl ls --profile <name> [OPTIONS] [path]
+SAFETY: [read-only] | CONSTRAINTS: Confined under profile root; capped by max_list_entries.
+EXAMPLES: ftpctl ls --profile prod / --recursive --limit 50
+EXIT CODES: 0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
-    "stat": """NAME
-  ftpctl stat — Stat a remote path.
-
-USAGE
-  ftpctl stat --profile <name> <path>
-
-SAFETY:      [read-only]
-CONSTRAINTS: Remote path confined under profile root.
-
-EXAMPLES
-  ftpctl stat --profile prod /exports/report.csv
-
-EXIT CODES
-  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
+    "stat": """NAME: ftpctl stat — Stat a remote path.
+USAGE: ftpctl stat --profile <name> <path>
+SAFETY: [read-only] | CONSTRAINTS: Remote path confined under profile root.
+EXAMPLES: ftpctl stat --profile prod /exports/report.csv
+EXIT CODES: 0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
-    "get": """NAME
-  ftpctl get — Download a remote file atomically.
-
-USAGE
-  ftpctl get --profile <name> [--overwrite] <remote_path> <local_path>
-
-SAFETY:      [mutates-local]
-CONSTRAINTS: Guarded by max_download_bytes; refuses overwrite unless --overwrite.
-
-EXAMPLES
-  ftpctl get --profile prod /exports/report.csv ./report.csv --overwrite
-
-EXIT CODES
-  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
+    "get": """NAME: ftpctl get — Download a remote file atomically.
+USAGE: ftpctl get --profile <name> [--overwrite] <remote_path> <local_path>
+SAFETY: [mutates-local] | CONSTRAINTS: Guarded by max_download_bytes; refuses overwrite unless --overwrite.
+EXAMPLES: ftpctl get --profile prod /exports/report.csv ./report.csv --overwrite
+EXIT CODES: 0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
-    "put": """NAME
-  ftpctl put — Upload a local file.
-
-USAGE
-  ftpctl put --profile <name> [--overwrite] <local_path> <remote_path>
-
-SAFETY:      [mutates-remote]
-CONSTRAINTS: Refused if profile readonly=true (exit 7); remote path confined under profile root.
-
-EXAMPLES
-  ftpctl put --profile prod ./upload.csv /incoming/upload.csv
-
-EXIT CODES
-  0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
+    "put": """NAME: ftpctl put — Upload a local file.
+USAGE: ftpctl put --profile <name> [--overwrite] <local_path> <remote_path>
+SAFETY: [mutates-remote] | CONSTRAINTS: Refused if readonly=true (exit 7); confined under profile root.
+EXAMPLES: ftpctl put --profile prod ./upload.csv /incoming/upload.csv
+EXIT CODES: 0=ok | 1=other | 2=usage/cfg | 3=env | 4=auth | 5=hostkey | 6=net | 7=policy
 """,
 }
 
@@ -242,7 +135,6 @@ def handle_help(argv: list[str], parser: argparse.ArgumentParser) -> list[str]:
         text = _SUB_HELP.get(target_cmd or "", _ROOT_FULL)
         sys.stdout.write(text)
         raise SystemExit(0)
-    # Compact mode: render standard concise help + tip footer.
     sub_parser = None
     if target_cmd:
         for action in parser._actions:

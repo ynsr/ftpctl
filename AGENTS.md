@@ -35,7 +35,7 @@ All tests pass offline — HTTP is mocked with httpx.MockTransport; never write 
 
 ## CLI Help Contract
 - `-h` / `--help` is TTY-aware: non-TTY → plain-text `full` man-page (`--help-full`); TTY → `compact` (`--help-compact` / `--help --compact`). Override with `FTPCTL_HELP=full|compact`.
-- Strict `full` section order: `NAME` → `USAGE` → `WORKFLOWS (COMMON USER STORIES)` → `COMMANDS` (`Summary:`, `Safety:`, `Required:`, `Key flags:`, `Constraints:`, `Examples:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
+- Strict `full` section order: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
 - Any change adding/modifying commands, flags, workflows, or constraints MUST update `src/ftpctl/cli_help.py` with sanitized examples and pass `uv run pytest -q`.
 
 ## AI Rules Architecture

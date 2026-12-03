@@ -42,17 +42,11 @@ def test_root_full_strict_sections(capsys):
         main(["--help-full"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    markers = [
-        "NAME\n",
-        "\nUSAGE\n",
-        "\nWORKFLOWS (COMMON USER STORIES)\n",
-        "\nCOMMANDS\n",
-        "\nCONTRACT & GOTCHAS\n",
-        "Exit codes:",
-    ]
+    assert len(out.splitlines()) <= 60
+    markers = ["NAME:", "USAGE:", "WORKFLOWS", "COMMANDS", "CONTRACT & GOTCHAS", "Exit codes:"]
     pos = [out.index(m) for m in markers]
     assert pos == sorted(pos)
-    for field in ("Summary:", "Safety:", "Required:", "Key flags:", "Constraints:", "Examples:"):
+    for field in ("req:", "flags:", "note:", "ex:"):
         assert field in out
     assert "FTPCTL_*" in out
     assert "RejectPolicy" in out
