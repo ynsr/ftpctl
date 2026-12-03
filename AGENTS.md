@@ -35,7 +35,12 @@ All tests pass offline — HTTP is mocked with httpx.MockTransport; never write 
 
 ## CLI Help Contract
 - `-h` / `--help` is TTY-aware: non-TTY → plain-text `full` man-page (`--help-full`); TTY → `compact` (`--help-compact` / `--help --compact`). Override with `FTPCTL_HELP=full|compact`.
-- Strict `full` section order: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
+- Recursive subcommand resolution walks `argparse` subparsers while skipping option values (e.g. `--config path.toml profiles add --help-full`).
+- Strict `full` section order:
+  - Root: `NAME:` + `USAGE:` → `WORKFLOWS` → `COMMANDS` (2–3 line dense blocks: `<cmd> [<safety>] — <summary>`, `req:/flags:/note:`, `ex:`) → `CONTRACT & GOTCHAS` (`Exit codes:`).
+  - Group (`profiles`): `NAME:` + `USAGE:` → `SUBCOMMANDS` → `OPTIONS` (if any) → `EXAMPLES:` (no duplicated root `EXIT CODES:`).
+  - Leaf (`profiles add`, `check`, `ls`, `stat`, `get`, `put`): `NAME:` + `USAGE:` → `SAFETY:` (`| CONSTRAINTS:` if non-empty) → `ARGUMENTS` (if any) → `OPTIONS` (auto-extracted, excluding `-h/--help` and root globals `--version/--config/-o/--output/--json`) → `EXAMPLES:` (no duplicated root `EXIT CODES:`).
+- Compact mode at any depth prints argparse help + `Tip: pass --help-full (or pipe) for full agent/man-page reference.`
 - Any change adding/modifying commands, flags, workflows, or constraints MUST update `src/ftpctl/cli_help.py` with sanitized examples and pass `uv run pytest -q`.
 
 ## AI Rules Architecture

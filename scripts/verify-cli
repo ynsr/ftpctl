@@ -53,6 +53,22 @@ check_help_version() {
     fail 1m "--help-full exited non-zero"
   fi
   if run_tool "$out" "$err" --help-compact; then pass 1c; else fail 1c "--help-compact exited non-zero"; fi
+  if [ -n "$PROBE_READ" ]; then
+    local subcmd
+    subcmd=${PROBE_READ%% *}
+    # shellcheck disable=SC2086
+    if run_tool "$out" "$err" "$subcmd" --help-full; then
+      if ! grep -q '^NAME:' "$out" || ! grep -q '^USAGE:' "$out" || ! grep -Eq '^(SAFETY:|SUBCOMMANDS)' "$out"; then
+        fail 1s "$subcmd --help-full missing strict sections (NAME:/USAGE:/SAFETY:|SUBCOMMANDS)"
+      elif grep -Eq $'\e\[[0-9;]*m|^[╭╰│├└]' "$out"; then
+        fail 1s "$subcmd --help-full emitted ANSI or box-drawing characters"
+      else
+        pass 1s
+      fi
+    else
+      fail 1s "$subcmd --help-full exited non-zero"
+    fi
+  fi
   if run_tool "$out" "$err" --version; then pass 1b; else fail 1b "--version exited non-zero"; fi
   rm -f "$out" "$err"
 }
@@ -301,6 +317,18 @@ HELP
     echo "Exit codes: 0 success, 1 error, 2 usage, 3 network, 4 partial"
     exit 0 ;;
   list)
+    if [ "\${2:-}" = "--help-full" ] || [ "\${2:-}" = "--help" ] || [ "\${2:-}" = "-h" ]; then
+      cat <<'HELP'
+NAME: toy list — List items.
+USAGE: toy list [OPTIONS]
+SAFETY: [read-only]
+OPTIONS
+  --output/-o <str>              [optional] Output format
+  --json                         [optional] JSON output
+EXAMPLES: toy list --output json
+HELP
+      exit 0
+    fi
     shift
     fmt=table
     while [ \$# -gt 0 ]; do
