@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 
 import pytest
 
-from ftpctl.cli import main
+from ftpctl.cli import build_parser, main
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 BOX_RE = re.compile(r"[╭╰│├└]")
@@ -195,3 +196,43 @@ def test_compact_mode_at_any_depth(
     out = capsys.readouterr().out
     assert expected_prog in out
     assert "Tip: pass --help-full" in out
+
+
+def _extract_section(text: str, heading: str) -> str:
+    lines = text.splitlines()
+    collecting = False
+    out: list[str] = []
+    for line in lines:
+        if line.strip() == heading:
+            collecting = True
+            continue
+        if collecting:
+            if line and not line.startswith(" ") and line[0].isupper():
+                break
+            out.append(line)
+    return "\n".join(out)
+
+
+def test_one_block_per_command_recursive(capsys: pytest.CaptureFixture[str]) -> None:
+    merged_re = re.compile(r"^  (?:\S+ )*[\w-]+ / [\w-]+", re.MULTILINE)
+
+    def check_node(parser: argparse.ArgumentParser, prefix: tuple[str, ...]) -> None:
+        sub_action = next(
+            (a for a in parser._actions if isinstance(a, argparse._SubParsersAction)),
+            None,
+        )
+        if sub_action is None:
+            return
+        with pytest.raises(SystemExit) as exc:
+            main([*prefix, "--help-full"])
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        heading = "COMMANDS" if not prefix else "SUBCOMMANDS"
+        section = _extract_section(out, heading)
+        assert not merged_re.search(section), f"merged entry in {prefix or ('root',)}: {section}"
+        for name, child in sub_action.choices.items():
+            entry_re = re.compile(rf"^  (?:\S+ )*{re.escape(name)} [\[(—]", re.MULTILINE)
+            assert entry_re.search(section), f"missing '{name}' in {prefix or ('root',)} {heading}"
+            check_node(child, (*prefix, name))
+
+    check_node(build_parser(), ())

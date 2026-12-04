@@ -29,6 +29,36 @@ run_tool() {
 ansi_re=$'\e\[[0-9;]*m'
 log_re='^(\[|INFO|WARN|ERROR|DEBUG|TRACE|log:|warning:|error: )'
 
+# 1e root COMMANDS lists every top-level command from --help-json as its own block (no `a / b` merging)
+check_command_entries() {
+  local full=$1 cmds_sec json expected listed missing
+  cmds_sec=$(awk '/^COMMANDS/{f=1; next} f && /^[A-Z]/{f=0} f' "$full")
+  if printf '%s\n' "$cmds_sec" | grep -Eq '^  ([A-Za-z0-9][A-Za-z0-9_-]* )?[A-Za-z0-9][A-Za-z0-9_-]* / [A-Za-z0-9_-]+'; then
+    fail 1e "--help-full COMMANDS merges several commands into one entry: $(printf '%s\n' "$cmds_sec" | grep -Em1 '^  ([A-Za-z0-9][A-Za-z0-9_-]* )?[A-Za-z0-9][A-Za-z0-9_-]* / ' | head -c 120)"
+    return
+  fi
+  json=$(mktemp)
+  if ! run_tool "$json" /dev/null --help-json || ! jq -e . "$json" >/dev/null 2>&1; then
+    rm -f "$json"; skip 1e; return
+  fi
+  expected=$(jq -r '(.name // "") as $root
+    | (.commands // .subcommands // [])
+    | (if type == "array" then .[] | (if type == "string" then . elif type == "object" then (.name // empty) else empty end) elif type == "object" then keys[] else empty end)
+    | select(type == "string") | ltrimstr($root + " ") | split(" ")[0] | select(length > 0)' "$json" 2>/dev/null | sort -u)
+  rm -f "$json"
+  if [ -z "$expected" ]; then
+    skip 1e; return
+  fi
+  listed=$(printf '%s\n' "$cmds_sec" | awk '/^  [^ ]/ && !/^  \[/{
+      line = substr($0, 3); sub(/ +(\[|\(|—|<|--).*$/, "", line); n = split(line, a, " "); if (n) print a[n] }' | sort -u)
+  missing=$(comm -23 <(printf '%s\n' "$expected" | sed '/^$/d') <(printf '%s\n' "$listed" | sed '/^$/d'))
+  if [ -n "$missing" ]; then
+    fail 1e "--help-full COMMANDS missing individual entries: $(printf '%s' "$missing" | tr '\n' ' ')"
+  else
+    pass 1e
+  fi
+}
+
 # 1 --help and -h exit 0, --help-full/--help-compact supported, full help follows strict sections; --version exit 0
 check_help_version() {
   local out err
@@ -53,6 +83,7 @@ check_help_version() {
     else
       pass 1m
     fi
+    check_command_entries "$out"
   else
     fail 1m "--help-full exited non-zero"
   fi
@@ -308,7 +339,13 @@ self_test() {
   if VERIFY_BROKEN=1 main "$bad" "list" >/dev/null 2>&1; then
     say "SELF-TEST FAIL: broken toy passed"; rm -rf "$dir"; return 1
   fi
-  say "SELF-TEST OK (conformant toy: 0; broken toy: non-zero)"
+  local variant
+  for variant in VERIFY_MERGED VERIFY_MISSING; do
+    if (FAIL=0; PASS=0; SKIP=0; export "$variant=1"; main "$toy" "list") 2>&1 | grep -q '^FAIL 1e'; then :; else
+      say "SELF-TEST FAIL: $variant toy did not fail check 1e"; rm -rf "$dir"; return 1
+    fi
+  done
+  say "SELF-TEST OK (conformant toy: 0; broken toy: non-zero; merged/missing COMMANDS: 1e fail)"
   rm -rf "$dir"
   return 0
 }
@@ -319,6 +356,12 @@ write_toy() {
 #!/usr/bin/env bash
 set -u
 if [ "\${1:-}" = "--version" ]; then echo "toy 1.0"; exit 0; fi
+if [ "\${VERIFY_MERGED:-}" = 1 ] && [ "\${1:-}" = "--help-full" ]; then
+  printf 'NAME: toy\nUSAGE: toy\n\nWORKFLOWS\n  1. x\n\nCOMMANDS\n  list / delete [read-only] — Items.\n\nCONTRACT & GOTCHAS\n  Exit codes: 0 success\n'; exit 0
+fi
+if [ "\${VERIFY_MISSING:-}" = 1 ] && [ "\${1:-}" = "--help-json" ]; then
+  echo '{"name":"toy","commands":[{"name":"toy list"},{"name":"toy delete"}]}'; exit 0
+fi
 case "\${1:-}" in
   --help|-h|--help-full)
     cat <<'HELP'

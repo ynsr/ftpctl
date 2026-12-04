@@ -41,6 +41,7 @@ All tests pass offline — HTTP is mocked with httpx.MockTransport; never write 
   - Group (`profiles`, `<=80` lines / `<=6500` chars): `NAME:` + `USAGE:` → `OUTPUT:` → `ENV:` → `SUBCOMMANDS` → `OPTIONS` (if any) → `EXAMPLES:` (no duplicated root `EXIT CODES:`).
   - Leaf (`profiles add`, `check`, `ls`, `stat`, `get`, `put`, `<=55` lines / `<=4500` chars): `NAME:` + `USAGE:` → `SAFETY:` (`idempotent` where safe-to-retry, `| CONSTRAINTS:` if non-empty) → `OUTPUT:` (data-producing) → `ENV:` → `ARGUMENTS` (if any) → `OPTIONS` (auto-extracted, excluding `-h/--help/--help-json` and root globals `--version/--config/-o/--output/--json`) → `EXAMPLES:` (no duplicated root `EXIT CODES:`).
 - Compact mode at any depth prints argparse help + `Tip: pass --help-full (or pipe) for full agent/man-page reference.`
+- One block per command: every direct subcommand gets its own entry in root COMMANDS / group SUBCOMMANDS, generated from the command tree/metadata (never merged as `a / b`, never omitted).
 - Any change adding/modifying commands, flags, workflows, or constraints MUST update `src/ftpctl/cli_help.py` with sanitized examples and pass `uv run pytest -q`.
 
 ## AI Rules Architecture

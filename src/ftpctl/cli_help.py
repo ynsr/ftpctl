@@ -24,7 +24,7 @@ _NO_ARG_ACTIONS = (
     argparse._HelpAction,
 )
 
-_ROOT_FULL = """NAME: ftpctl — Safe FTP/FTPS/SFTP wrapper for AI agents.
+_ROOT_HEADER = """NAME: ftpctl — Safe FTP/FTPS/SFTP wrapper for AI agents.
 USAGE: ftpctl [GLOBAL OPTIONS] COMMAND [ARGS]...  (global: --version, --config, -o/--output, --json, -h/--help)
 
 WORKFLOWS
@@ -34,32 +34,9 @@ WORKFLOWS
   2. Inspect & Download: ftpctl ls --profile prod / --limit 20 -> ftpctl stat --profile prod /data.csv
      -> ftpctl get --profile prod /data.csv ./data.csv
   3. Upload: ftpctl check --profile prod -> ftpctl put --profile prod ./out.csv /in/out.csv
+"""
 
-COMMANDS
-  profiles [read-only] — List profile names, protocol, host, root, readonly (no secrets).
-    flags: --sample, --output/-o, --json, --config | note: --sample emits reference profiles.toml.
-    ex: ftpctl profiles ; ftpctl profiles --sample > ~/.config/ftpctl/profiles.toml
-  profiles add [mutates-local, idempotent] — Add a profile with a live connection probe (connect+auth+list root).
-    req: --name, --protocol, --host, --username | flags: --port, --root, --known-hosts, --no-readonly, --yes
-    note: Non-TTY requires --no-input --yes; unknown SFTP host keys require --yes or pinned known_hosts.
-    ex: ftpctl profiles add --name prod --protocol sftp --host sftp.example.com --username u --port 22 --no-input --yes
-  check [read-only] — Connect, authenticate, and list profile root; report failing step.
-    req: --profile <name> | flags: --config | note: Emits JSON with steps and ok boolean.
-    ex: ftpctl check --profile prod
-  ls [read-only] — List a remote directory.
-    req: --profile <name> | flags: [path], --recursive, --limit, -o/--output | note: Confined; max_list_entries cap.
-    ex: ftpctl ls --profile prod / --limit 50 ; ftpctl ls --profile prod /exports --recursive -o csv
-  stat [read-only] — Stat a remote path.
-    req: --profile <name> <path> | flags: --output/-o, --json | note: Remote path confined under profile root.
-    ex: ftpctl stat --profile prod /exports/report.csv
-  get [mutates-local, idempotent] — Download a remote file atomically.
-    req: --profile <name> <remote_path> <local_path> | flags: --overwrite | note: Guarded by max_download_bytes.
-    ex: ftpctl get --profile prod /exports/report.csv ./report.csv --overwrite
-  put [mutates-remote, idempotent] — Upload a local file (refused if profile readonly=true).
-    req: --profile <name> <local> <remote> | flags: --overwrite | note: readonly=true (exit 7); confined under root.
-    ex: ftpctl put --profile prod ./upload.csv /incoming/upload.csv
-
-CONTRACT & GOTCHAS
+_ROOT_FOOTER = """CONTRACT & GOTCHAS
   Output:      stdout = JSON by default (or table/csv/tsv with -o); errors -> stderr.
   Secrets:     Only ${FTPCTL_*} env refs in 0600 profiles.toml (missing -> exit 3). Never in flags.
   SFTP keys:   RejectPolicy (never AutoAdd); pin via `ssh-keyscan -p <port> <host> >> ~/.config/ftpctl/known_hosts`.
@@ -80,6 +57,10 @@ class _LeafSpec:
     output: str = ""
     env: str = ""
     examples: str = ""
+    req: str = ""
+    flags: str = ""
+    note: str = ""
+    short_ex: str = ""
 
 
 @dataclass(frozen=True)
@@ -87,10 +68,12 @@ class _GroupSpec:
     name: str
     summary: str
     usage: str
-    subcommands: tuple[str, ...]
+    safety: str = "[read-only]"
     output: str = ""
     env: str = ""
     examples: str = ""
+    flags: str = ""
+    note: str = ""
 
 
 _ENV_CONFIG = "FTPCTL_CONFIG (--config > FTPCTL_CONFIG > ~/.config/ftpctl/profiles.toml)"
@@ -101,17 +84,12 @@ _GROUPS: dict[tuple[str, ...], _GroupSpec] = {
         name="ftpctl profiles",
         summary="List profiles or add a new profile.",
         usage="ftpctl profiles [OPTIONS] [add ...]",
-        subcommands=(
-            "  add [mutates-local, idempotent] — Add a profile with a live connection probe (connect+auth+list root).\n"
-            "    req: --name, --protocol, --host, --username | flags: --port, --root, --known-hosts, "
-            "--no-readonly, --yes\n"
-            "    note: Non-TTY requires --no-input --yes; unknown SFTP host keys require --yes or pinned known_hosts.\n"
-            "    ex: ftpctl profiles add --name prod --protocol sftp --host sftp.example.com "
-            "--username u --port 22 --no-input --yes",
-        ),
+        safety="[read-only]",
         output="json={\"profiles\":[{name,protocol,host,root,readonly}]} | -o table|csv|tsv | --sample=TOML",
         env=_ENV_CONFIG,
         examples="ftpctl profiles ; ftpctl profiles --sample > ~/.config/ftpctl/profiles.toml",
+        flags="--sample, --output/-o, --json, --config",
+        note="--sample emits reference profiles.toml; subcommands: add.",
     ),
 }
 
@@ -128,6 +106,9 @@ _LEAVES: dict[tuple[str, ...], _LeafSpec] = {
             "ftpctl profiles add --name prod --protocol sftp --host sftp.example.com "
             "--username u --port 22 --no-input --yes"
         ),
+        req="--name, --protocol, --host, --username",
+        flags="--port, --root, --known-hosts, --no-readonly, --yes",
+        note="Non-TTY requires --no-input --yes; unknown SFTP host keys require --yes or pinned known_hosts.",
     ),
     ("check",): _LeafSpec(
         name="ftpctl check",
@@ -138,6 +119,9 @@ _LEAVES: dict[tuple[str, ...], _LeafSpec] = {
         output="json={\"profile\":str,\"steps\":{\"connect\":str,\"auth\":str,\"list_root\":str},\"ok\":bool}",
         env=_ENV_PROFILE,
         examples="ftpctl check --profile prod",
+        req="--profile <name>",
+        flags="--config",
+        note="Emits JSON with steps and ok boolean.",
     ),
     ("ls",): _LeafSpec(
         name="ftpctl ls",
@@ -148,6 +132,10 @@ _LEAVES: dict[tuple[str, ...], _LeafSpec] = {
         output="json={\"entries\":[{name,path,type,size,mtime,mode}],\"truncated\":bool} | -o table|csv|tsv",
         env=_ENV_PROFILE,
         examples="ftpctl ls --profile prod / --recursive --limit 50",
+        req="--profile <name>",
+        flags="[path], --recursive, --limit, -o/--output",
+        note="Confined; max_list_entries cap.",
+        short_ex="ftpctl ls --profile prod / --limit 50 ; ftpctl ls --profile prod /exports --recursive -o csv",
     ),
     ("stat",): _LeafSpec(
         name="ftpctl stat",
@@ -161,6 +149,9 @@ _LEAVES: dict[tuple[str, ...], _LeafSpec] = {
         ),
         env=_ENV_PROFILE,
         examples="ftpctl stat --profile prod /exports/report.csv",
+        req="--profile <name> <path>",
+        flags="--output/-o, --json",
+        note="Remote path confined under profile root.",
     ),
     ("get",): _LeafSpec(
         name="ftpctl get",
@@ -171,6 +162,9 @@ _LEAVES: dict[tuple[str, ...], _LeafSpec] = {
         output="json={\"bytes\":int,\"sha256\":str,\"remote\":str,\"local\":str}",
         env=_ENV_PROFILE,
         examples="ftpctl get --profile prod /exports/report.csv ./report.csv --overwrite",
+        req="--profile <name> <remote_path> <local_path>",
+        flags="--overwrite",
+        note="Guarded by max_download_bytes.",
     ),
     ("put",): _LeafSpec(
         name="ftpctl put",
@@ -181,6 +175,9 @@ _LEAVES: dict[tuple[str, ...], _LeafSpec] = {
         output="json={\"bytes\":int,\"sha256\":str,\"local\":str,\"remote\":str}",
         env=_ENV_PROFILE,
         examples="ftpctl put --profile prod ./upload.csv /incoming/upload.csv",
+        req="--profile <name> <local> <remote>",
+        flags="--overwrite",
+        note="readonly=true (exit 7); confined under root.",
     ),
 }
 
@@ -297,7 +294,67 @@ def _format_args_and_opts(parser: argparse.ArgumentParser) -> tuple[list[str], l
     return args_lines, opts_lines
 
 
-def _render_group(spec: _GroupSpec, parser: argparse.ArgumentParser) -> str:
+def _format_command_block(
+    name: str,
+    child_path: tuple[str, ...],
+    child_parser: argparse.ArgumentParser,
+) -> list[str]:
+    """Build a dense 2-3 line block for one direct subcommand from the command tree and metadata."""
+    if child_path in _GROUPS:
+        gspec = _GROUPS[child_path]
+        head = f"  {name} {gspec.safety} — {gspec.summary}"
+        meta = [
+            p
+            for p in (
+                f"flags: {gspec.flags}" if gspec.flags else "",
+                f"note: {gspec.note}" if gspec.note else "",
+            )
+            if p
+        ]
+        ex = gspec.examples
+    elif child_path in _LEAVES:
+        lspec = _LEAVES[child_path]
+        head = f"  {name} {lspec.safety} — {lspec.summary}"
+        meta = [
+            p
+            for p in (
+                f"req: {lspec.req}" if lspec.req else "",
+                f"flags: {lspec.flags}" if lspec.flags else "",
+                f"note: {lspec.note}" if lspec.note else "",
+            )
+            if p
+        ]
+        ex = lspec.short_ex or lspec.examples
+    else:
+        summary = (child_parser.description or "").strip() or "Subcommand."
+        head = f"  {name} — {summary}"
+        meta = []
+        ex = ""
+    lines = [head]
+    if meta:
+        lines.append("    " + " | ".join(meta))
+    if ex:
+        lines.append(f"    ex: {ex}")
+    return lines
+
+
+def _build_subcommand_blocks(parent_path: tuple[str, ...], parser: argparse.ArgumentParser) -> list[str]:
+    sub = _subparsers_for(parser)
+    if sub is None:
+        return []
+    blocks: list[str] = []
+    for name, child_parser in sub.choices.items():
+        blocks.extend(_format_command_block(name, (*parent_path, name), child_parser))
+    return blocks
+
+
+def _render_root(parser: argparse.ArgumentParser) -> str:
+    blocks = _build_subcommand_blocks((), parser)
+    lines = [_ROOT_HEADER.rstrip("\n"), "", "COMMANDS", *blocks, "", _ROOT_FOOTER]
+    return "\n".join(lines)
+
+
+def _render_group(cmd_path: tuple[str, ...], spec: _GroupSpec, parser: argparse.ArgumentParser) -> str:
     lines = [
         f"NAME: {spec.name} — {spec.summary}",
         f"USAGE: {spec.usage}",
@@ -306,7 +363,7 @@ def _render_group(spec: _GroupSpec, parser: argparse.ArgumentParser) -> str:
         lines.append(f"OUTPUT: {spec.output}")
     if spec.env:
         lines.append(f"ENV: {spec.env}")
-    lines.extend(["", "SUBCOMMANDS", *spec.subcommands])
+    lines.extend(["", "SUBCOMMANDS", *_build_subcommand_blocks(cmd_path, parser)])
     _, opts_lines = _format_args_and_opts(parser)
     if opts_lines:
         lines.extend(["OPTIONS", *opts_lines])
@@ -467,13 +524,13 @@ def handle_help(argv: list[str], parser: argparse.ArgumentParser) -> list[str]:
     mode = resolve_mode(explicit)
     if mode == "full":
         if not cmd_path:
-            text = _ROOT_FULL
+            text = _render_root(target_parser)
         elif cmd_path in _GROUPS:
-            text = _render_group(_GROUPS[cmd_path], target_parser)
+            text = _render_group(cmd_path, _GROUPS[cmd_path], target_parser)
         elif cmd_path in _LEAVES:
             text = _render_leaf(_LEAVES[cmd_path], target_parser)
         else:
-            text = _ROOT_FULL
+            text = _render_root(parser)
         sys.stdout.write(text)
         raise SystemExit(0)
     target_parser.print_help()
