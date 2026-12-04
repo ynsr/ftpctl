@@ -6,7 +6,7 @@
 # Exit: 0 all pass (SKIP never fails) · 1 failures listed.
 # Checks 1,2,4,5,8 unconditional; 3,6,7 conditional (absent probe → SKIP).
 set -u
-LC_ALL=C
+export LC_ALL=C
 
 FAIL=0
 PASS=0
